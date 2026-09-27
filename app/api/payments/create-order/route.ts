@@ -91,54 +91,81 @@ export async function POST(request: Request) {
         serviceType = mainItem.serviceSlug as ServiceType
       }
 
-      // Insert new order in Supabase with standard schema columns
-      const insertPayload = {
-        customer_id: user.id,
-        service_type: serviceType,
-        title: orderTitle,
-        brief: `Cart Checkout (${items.length} item${items.length > 1 ? 's' : ''})`,
-        amount: finalAmountINR,
-        payment_status: 'unpaid' as const,
-        status: 'pending' as const,
+      // Check if this is an already created order from the request page
+      let existingOrderRow: any = null
+      if (items.length === 1 && items[0].id && !items[0].id.startsWith('req-')) {
+        const { data: found } = await supabase
+          .from('orders')
+          .select('id, payment_status')
+          .eq('id', items[0].id)
+          .maybeSingle()
+        if (found) {
+          existingOrderRow = found
+          await supabase
+            .from('orders')
+            .update({ amount: finalAmountINR })
+            .eq('id', found.id)
+          targetOrderId = found.id
+        }
       }
 
-      let { data: newOrder, error: createErr } = await supabase
-        .from('orders')
-        .insert(insertPayload)
-        .select()
-        .single()
+      if (!existingOrderRow) {
+        // Insert new order in Supabase with standard schema columns
+        const insertPayload = {
+          customer_id: user.id,
+          service_type: serviceType,
+          title: orderTitle,
+          brief: `Cart Checkout (${items.length} item${items.length > 1 ? 's' : ''})`,
+          amount: finalAmountINR,
+          payment_status: 'unpaid' as const,
+          status: 'pending' as const,
+        }
 
-      // Robust fallback using service role client if RLS or session cookies are stripped on API fetch
-      if (createErr && process.env.SUPABASE_SERVICE_ROLE_KEY) {
-        console.warn('Retrying order creation with elevated service client:', createErr.message)
-        const { createClient: createAdminClient } = await import('@supabase/supabase-js')
-        const adminSupabase = createAdminClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.SUPABASE_SERVICE_ROLE_KEY!
-        )
-        const adminRes = await adminSupabase
+        let { data: newOrder, error: createErr } = await supabase
           .from('orders')
           .insert(insertPayload)
           .select()
           .single()
 
-        newOrder = adminRes.data
-        createErr = adminRes.error
-      }
+        // Robust fallback using service role client if RLS or session cookies are stripped on API fetch
+        if (createErr && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+          console.warn('Retrying order creation with elevated service client:', createErr.message)
+          const { createClient: createAdminClient } = await import('@supabase/supabase-js')
+          const adminSupabase = createAdminClient(
+            process.env.NEXT_PUBLIC_SUPABASE_URL!,
+            process.env.SUPABASE_SERVICE_ROLE_KEY!
+          )
+          const adminRes = await adminSupabase
+            .from('orders')
+            .insert(insertPayload)
+            .select()
+            .single()
 
-      if (createErr || !newOrder) {
-        console.error('Failed to create order in DB:', createErr)
-        return NextResponse.json(
-          { error: createErr?.message || 'Failed to create order record. Please try again.' },
-          { status: 500 }
-        )
-      }
+          newOrder = adminRes.data
+          createErr = adminRes.error
+        }
 
-      targetOrderId = newOrder.id
+        if (createErr || !newOrder) {
+          console.error('Failed to create order in DB:', createErr)
+          return NextResponse.json(
+            { error: createErr?.message || 'Failed to create order record. Please try again.' },
+            { status: 500 }
+          )
+        }
+
+        targetOrderId = newOrder.id
+      }
     } else {
       return NextResponse.json(
         { error: 'No order or cart items provided.' },
         { status: 400 }
+      )
+    }
+
+    if (!targetOrderId) {
+      return NextResponse.json(
+        { error: 'Failed to identify target order for checkout.' },
+        { status: 500 }
       )
     }
 

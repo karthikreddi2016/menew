@@ -11,12 +11,29 @@ export async function createOrderAction(
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 
-  if (!user) return { error: 'Not authenticated' }
+  if (!user) {
+    redirect(`/login?redirectTo=${encodeURIComponent('/order/summary')}`)
+  }
 
-  const service_type = formData.get('service_type') as ServiceType
+  const raw_service_type = formData.get('service_type') as string
   const title = formData.get('title') as string
   const brief = formData.get('brief') as string
   const deadline_pref = formData.get('deadline_pref') as string
+
+  const dbServiceTypeMap: Record<string, ServiceType> = {
+    banners_flex: 'graphic_design',
+    social_media: 'graphic_design',
+    business_card: 'graphic_design',
+    poster: 'graphic_design',
+    brochure: 'graphic_design',
+    graphic_design: 'graphic_design',
+    video_editing: 'video_editing',
+    ppt_design: 'ppt_design',
+    branding_kit: 'branding_kit',
+    thumbnail: 'thumbnail',
+    '3d_motion': '3d_motion',
+  }
+  const service_type: ServiceType = dbServiceTypeMap[raw_service_type] || 'graphic_design'
 
   // New form fields
   const copy_content = formData.get('copy_content') as string
@@ -37,6 +54,11 @@ export async function createOrderAction(
   if (!service_type || !title || !brief) {
     return { error: 'Please fill in all required fields.' }
   }
+
+  // Calculate pricing based on quantity and service type
+  const qtyNum = Math.max(1, parseInt(quantity) || 1)
+  const unitPrice = service_type === 'branding_kit' || service_type === '3d_motion' ? 1500 : 500
+  const calculatedAmount = unitPrice * qtyNum
 
   // Enforce mandatory reference video for video editing requests
   if (service_type === 'video_editing') {
@@ -59,6 +81,7 @@ export async function createOrderAction(
     service_type,
     title,
     brief,
+    amount: calculatedAmount,
     deadline_pref: deadline_pref || null,
     status: 'pending' as const,
     copy_content: copy_content || null,
@@ -67,7 +90,7 @@ export async function createOrderAction(
     reference_link: reference_link || null,
     style_pref: style_pref || null,
     contact_pref: contact_pref || null,
-    quantity: quantity || null,
+    quantity: quantity || '1',
     creative_type: creative_type || null,
     purpose: purpose || null,
     brand_name: brand_name || null,
@@ -96,6 +119,7 @@ export async function createOrderAction(
         service_type,
         title,
         brief,
+        amount: calculatedAmount,
         deadline_pref: deadline_pref || null,
         status: 'pending',
       })
@@ -193,5 +217,5 @@ export async function createOrderAction(
     status: 'Available / Unassigned',
   })
 
-  redirect('/order/summary')
+  redirect(order?.id ? `/order/summary?orderId=${order.id}&qty=${qtyNum}` : `/order/summary?qty=${qtyNum}`)
 }

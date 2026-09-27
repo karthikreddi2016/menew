@@ -15,11 +15,7 @@ const supabase = createClient(supabaseUrl, serviceRoleKey, {
   },
 })
 
-async function seedAdmin() {
-  const email = 'vkarthikreddy005@gmail.com'
-  const password = 'KarthiK@2016'
-  const fullName = 'Karthik Reddy'
-
+async function seedAdminUser(email, password, fullName) {
   console.log(`Creating/updating admin user: ${email}...`)
 
   const { data: userList } = await supabase.auth.admin.listUsers()
@@ -34,20 +30,20 @@ async function seedAdmin() {
     })
 
     if (createErr) {
-      console.error('Error creating auth user:', createErr.message)
+      console.error(`Error creating auth user ${email}:`, createErr.message)
       return
     }
     userId = createdUser.user.id
-    console.log('Created Auth user successfully:', userId)
+    console.log(`Created Auth user successfully for ${email}:`, userId)
   } else {
     const { error: updateErr } = await supabase.auth.admin.updateUserById(userId, {
       password,
       user_metadata: { full_name: fullName },
     })
     if (updateErr) {
-      console.error('Error updating password:', updateErr.message)
+      console.error(`Error updating password for ${email}:`, updateErr.message)
     } else {
-      console.log('Updated Auth user password successfully!')
+      console.log(`Updated Auth user password successfully for ${email}!`)
     }
   }
 
@@ -59,10 +55,22 @@ async function seedAdmin() {
   })
 
   if (profileErr) {
-    console.error('Error updating profile role:', profileErr.message)
+    console.error(`Error updating profile role for ${email}:`, profileErr.message)
   } else {
-    console.log('Successfully assigned ADMIN role to profile!')
+    console.log(`Successfully assigned ADMIN role to profile for ${email}!`)
   }
 }
 
-seedAdmin()
+async function main() {
+  const defaultPassword = 'KarthiK@2016'
+  const emails = [
+    'vkarthikreddy005@gmail.com',
+    'vkarthikreddy2005@gmail.com'
+  ]
+
+  for (const email of emails) {
+    await seedAdminUser(email, defaultPassword, 'Karthik Reddy')
+  }
+}
+
+main()

@@ -124,12 +124,16 @@ export function CreateTodaySection() {
       {/* Grid of 9 circular icon cards in exact Figma order (Figma Node 249:15549) */}
       <div className="grid grid-cols-3 sm:grid-cols-9 gap-3 sm:gap-4 justify-items-center">
         {items.map((item) => {
-          const serviceSlug = QUICK_SERVICE_MAP[item.name] || "graphic_design";
-          let href = `/order?service=${serviceSlug}`;
+          let href = "/order?service=graphic_design";
           if (item.name === "Explore More") href = "/services";
           else if (item.name === "PPT") href = "/services/ppt";
           else if (item.name === "Video Editing") href = "/services/video-editing";
           else if (item.name === "Brand Identity") href = "/services/branding";
+          else if (item.name === "Banners/flex") href = `/order?service=banners_flex&type=${encodeURIComponent("Banner / Flex")}`;
+          else if (item.name === "Social Media") href = `/order?service=social_media&type=${encodeURIComponent("Social Media Post")}`;
+          else if (item.name === "Business Card") href = `/order?service=business_card&type=${encodeURIComponent("Business Card")}`;
+          else if (item.name === "Poster") href = `/order?service=poster&type=${encodeURIComponent("Poster")}`;
+          else if (item.name === "Brochure") href = `/order?service=brochure&type=${encodeURIComponent("Brochure")}`;
 
           return (
             <Link

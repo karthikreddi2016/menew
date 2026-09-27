@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createOrderAction } from './actions'
 import type { ServiceType } from '@/lib/types/database.types'
+import { saveCartItems, getServiceBasePrice, type CartItem } from '@/lib/cart/cart-store'
 
 const SERVICE_TITLES: Record<string, string> = {
   graphic_design: 'Graphic Design Request',
@@ -16,6 +17,28 @@ const SERVICE_TITLES: Record<string, string> = {
   business_card: 'Business Card Request',
   poster: 'Poster Request',
   brochure: 'Brochure Request',
+}
+
+const SERVICE_SUBTITLES: Record<string, string> = {
+  graphic_design: 'Tell us about your project. Explain like you would to a friend!',
+  social_media: 'Design eye-catching posts, stories, and carousels for your social pages.',
+  banners_flex: 'Create high-impact banners, flex prints, standees, and outdoor ads.',
+  business_card: 'Design memorable, professional visiting and business cards.',
+  poster: 'Design stunning promotional posters, event flyers, and announcements.',
+  brochure: 'Design professional brochures, pamphlets, and product catalogs.',
+  video_editing: 'Tell us about your video project. Explain like you would to a friend!',
+  ppt_design: 'Tell us about your presentation. Explain like you would to a friend!',
+}
+
+const SERVICE_DEFAULT_WHAT_YOU_WANT: Record<string, string> = {
+  graphic_design: 'Brochure',
+  social_media: 'Social Media Post',
+  banners_flex: 'Banner / Flex',
+  business_card: 'Business Card',
+  poster: 'Poster',
+  brochure: 'Brochure',
+  video_editing: 'Explainer Video (<60sec)',
+  ppt_design: 'Pitch Deck',
 }
 
 const BRANDING_SUBTITLES: Record<string, string> = {
@@ -40,14 +63,15 @@ function OrderFormContent() {
 
   const pageSubtitle = isBranding
     ? customItemsParam || BRANDING_SUBTITLES[selectedType] || 'Logo, Brand guide, Social templates, Packaging, Business card'
-    : 'Tell us about your project. Explain like you would to a friend!'
+    : SERVICE_SUBTITLES[currentService] || 'Tell us about your project. Explain like you would to a friend!'
 
   // Form State
   const isVideo = currentService === 'video_editing'
-  const defaultWhatYouWant = isVideo ? 'Explainer Video (<60sec)' : 'Brochure'
-  const [creativeType, setCreativeType] = useState('Digital')
+  const defaultWhatYouWant = SERVICE_DEFAULT_WHAT_YOU_WANT[currentService] || (isVideo ? 'Explainer Video (<60sec)' : 'Brochure')
+  const defaultCreativeType = ['banners_flex', 'business_card', 'poster'].includes(currentService) ? 'Print' : 'Digital'
+  const [creativeType, setCreativeType] = useState(defaultCreativeType)
   const [whatYouWant, setWhatYouWant] = useState(selectedType || defaultWhatYouWant)
-  const [numberOfSlides, setNumberOfSlides] = useState('')
+  const [numberOfSlides, setNumberOfSlides] = useState('10')
   const [quantity, setQuantity] = useState('1')
 
   // Branding-Specific Fields
@@ -141,6 +165,35 @@ function OrderFormContent() {
       }
     }
     setClientError(null)
+
+    // Save current design request to cart store for immediate order summary display
+    const unitPrice = getServiceBasePrice(currentService)
+    const qty = Math.max(1, parseInt(quantity) || 1)
+    const itemTitle = brief.trim()
+      ? brief.trim()
+      : `${whatYouWant || 'Design'} for ${purpose} (${creativeType})`
+
+    const futureDays = currentService === 'graphic_design' ? 1 : 2
+    const futureDate = new Date(Date.now() + futureDays * 86400000).toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    })
+
+    const tempCartItem: CartItem = {
+      id: `req-${Date.now()}`,
+      serviceType: pageTitle || SERVICE_TITLES[currentService] || 'Graphic Design Request',
+      serviceSlug: currentService,
+      title: itemTitle,
+      whatYouWant: whatYouWant || undefined,
+      creativeType: creativeType || undefined,
+      orderId: Math.floor(10000000 + Math.random() * 90000000).toString(),
+      expectedDelivery: futureDate,
+      price: unitPrice,
+      quantity: qty,
+    }
+
+    saveCartItems([tempCartItem])
   }
 
   const router = useRouter()
@@ -204,6 +257,7 @@ function OrderFormContent() {
         <form onSubmit={handleSubmit} action={formAction} className="space-y-6">
           <input type="hidden" name="service_type" value={currentService} />
           <input type="hidden" name="title" value={constructedTitle} />
+          <input type="hidden" name="what_you_want" value={whatYouWant} />
           <input type="hidden" name="brief" value={brief || 'Design request'} />
           <input type="hidden" name="deadline_pref" value={deadlinePref} />
           <input type="hidden" name="copy_content" value={copyContent} />
@@ -294,13 +348,18 @@ function OrderFormContent() {
                 <p className="font-inter text-[12px] text-[#6f6f6f] mb-2">
                   You can share any rough estimate if not sure about exact slide.
                 </p>
-                <input
-                  type="text"
-                  value={numberOfSlides}
+                <select
+                  value={numberOfSlides || '10'}
                   onChange={(e) => setNumberOfSlides(e.target.value)}
-                  placeholder="No of slides, ex: 20"
-                  className="w-full rounded-[10px] border border-[#EDEDED] bg-white px-4 py-3 font-inter text-[14px] text-[#111827] placeholder:text-[#9CA3AF] outline-none focus:border-[#2952E1] focus:ring-1 focus:ring-[#2952E1] transition-all"
-                />
+                  className="w-full rounded-[10px] border border-[#EDEDED] bg-white px-4 py-3 font-inter text-[14px] text-[#111827] outline-none focus:border-[#2952E1] focus:ring-1 focus:ring-[#2952E1] transition-all cursor-pointer"
+                >
+                  {Array.from({ length: 50 }, (_, i) => i + 1).map((num) => (
+                    <option key={num} value={num.toString()}>
+                      {num} {num === 1 ? 'Slide' : 'Slides'}
+                    </option>
+                  ))}
+                  <option value="50+">50+ Slides</option>
+                </select>
               </div>
             ) : (
               /* Graphic Design / Default Fields */

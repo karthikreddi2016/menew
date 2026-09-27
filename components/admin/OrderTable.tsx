@@ -539,7 +539,20 @@ export function OrderTable({
                         <input
                           type="text"
                           readOnly
-                          value={selectedOrder.quantity || ''}
+                          value={
+                            selectedOrder.quantity ||
+                            (selectedOrder.amount && selectedOrder.amount > 0
+                              ? String(
+                                  Math.round(
+                                    selectedOrder.amount /
+                                      (selectedOrder.service_type === 'branding_kit' ||
+                                      selectedOrder.service_type === '3d_motion'
+                                        ? 1500
+                                        : 500)
+                                  )
+                                )
+                              : '1')
+                          }
                           placeholder="Not provided"
                           className="w-full rounded-[10px] border border-[#EDEDED] bg-[#FAFBFD] px-4 py-3 font-inter text-[14px] font-medium text-[#111827] outline-none placeholder:text-[#9CA3AF]"
                         />
