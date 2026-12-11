@@ -132,15 +132,6 @@ export default function JoinTheTeamPage() {
               Services
             </Link>
 
-            <div className="flex items-center gap-1.5">
-              <span className="font-inter text-[15px] text-[#191919]">
-                For Enterprise
-              </span>
-              <span className="bg-[#E865AA] text-white text-[10px] font-inter font-semibold rounded-[3px] px-1.5 py-0.5 leading-none">
-                Upcoming
-              </span>
-            </div>
-
             <Link
               href="/contact"
               className="font-inter text-[15px] text-[#191919] hover:text-[#2952E1] transition-colors"

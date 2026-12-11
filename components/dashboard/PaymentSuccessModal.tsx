@@ -1,22 +1,17 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 
 export function PaymentSuccessModal() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const [isOpen, setIsOpen] = useState(false)
-
-  useEffect(() => {
-    if (searchParams.get('payment_success') === 'true') {
-      setIsOpen(true)
-    }
-  }, [searchParams])
+  const [dismissed, setDismissed] = useState(false)
+  const isOpen = searchParams.get('payment_success') === 'true' && !dismissed
 
   function handleClose() {
-    setIsOpen(false)
+    setDismissed(true)
     // Remove query param from URL without page reload
     router.replace('/dashboard')
   }

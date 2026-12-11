@@ -97,6 +97,11 @@ export function HeroSection({ isLoggedIn = false }: { isLoggedIn?: boolean }) {
               <span className="w-[4px] h-[4px] rounded-full bg-black/60 inline-block shrink-0" />
               <span>No designer hunting</span>
             </div>
+
+            {/* Pricing range note */}
+            <p className="mt-[10px] font-inter text-[13px] sm:text-[14px] font-medium text-black/70 tracking-[-0.2px]">
+              Our service starts from Rs 399 - 9,999 based on clients request
+            </p>
           </div>
         </div>
       </div>
