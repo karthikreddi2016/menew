@@ -104,6 +104,9 @@ export default function ServicesPage() {
           <p className="font-inter text-[15px] sm:text-[16px] text-[#6f6f6f] mt-2">
             Pick one, we&apos;ll guide you next.
           </p>
+          <p className="font-inter text-[13px] sm:text-[14px] font-medium text-[#2952E1] mt-2">
+            Our service starts from Rs 399 - 9,999 based on clients request
+          </p>
         </div>
 
         {/* Big White Card Container holding 4 Service Cards */}

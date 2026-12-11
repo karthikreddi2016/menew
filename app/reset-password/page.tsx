@@ -7,7 +7,6 @@ import { AuthLeftPanel } from '@/components/auth/AuthLeftPanel'
 
 export default function ResetPasswordPage() {
   const router = useRouter()
-  const supabase = createClient()
 
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -35,6 +34,7 @@ export default function ResetPasswordPage() {
     setLoading(true)
 
     try {
+      const supabase = createClient()
       const { error: updateError } = await supabase.auth.updateUser({ password })
 
       if (updateError) {

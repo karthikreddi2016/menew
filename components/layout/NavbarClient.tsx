@@ -49,15 +49,6 @@ export function NavbarClient({ isLoggedIn, isAdmin = false }: { isLoggedIn: bool
             Services
           </Link>
 
-          <div className="flex items-center gap-1">
-            <span className="font-inter text-[16px] leading-normal tracking-[-0.25px] text-black">
-              For Enterprise
-            </span>
-            <span className="bg-[#e865aa] text-[#fff1f8] text-[10px] font-inter rounded-[2px] px-1 py-0.5 leading-none">
-              Upcoming
-            </span>
-          </div>
-
           <Link
             href="/contact"
             className="font-inter text-[16px] leading-normal tracking-[-0.25px] text-black hover:text-black/70 transition-colors"
@@ -159,15 +150,6 @@ export function NavbarClient({ isLoggedIn, isAdmin = false }: { isLoggedIn: bool
             >
               Services
             </Link>
-
-            <div className="flex items-center gap-1">
-              <span className="font-inter text-[16px] leading-normal tracking-[-0.25px] text-black">
-                For Enterprise
-              </span>
-              <span className="bg-[#e865aa] text-[#fff1f8] text-[10px] font-inter rounded-[2px] px-1 py-0.5 leading-none">
-                Upcoming
-              </span>
-            </div>
 
             <Link
               href="/contact"
