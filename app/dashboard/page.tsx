@@ -376,7 +376,6 @@ export default async function DashboardPage() {
               <li><Link href="#" className="hover:text-[#2952E1]">Pricing</Link></li>
               <li><Link href="#" className="hover:text-[#2952E1]">About</Link></li>
               <li><Link href="#" className="hover:text-[#2952E1]">Privacy policies</Link></li>
-              <li><Link href="#" className="hover:text-[#2952E1]">Term of use</Link></li>
             </ul>
           </div>
         </div>
