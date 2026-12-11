@@ -378,7 +378,22 @@ const SECTIONS = [
         <div className="rounded-[16px] bg-[#F0F5FF] border border-[#BFDBFE] p-5 space-y-2 text-[#1E3A8A]">
           <p className="font-semibold text-[15px] text-[#1E3A8A]">Menew</p>
           <p className="text-[14px]">
-            Email:{" "}
+            <span className="font-medium">Firm Name:</span> Memes advertising and market research
+          </p>
+          <p className="text-[14px]">
+            <span className="font-medium">Address:</span> 3 D 20 Rajasthan Housing Board Colony, Kunhadi Kota, Thermal Colony Kota S.O, Shambhoopura, KOTA, KOTA, RAJASTHAN, 324008
+          </p>
+          <p className="text-[14px]">
+            <span className="font-medium">Contact Number:</span>{" "}
+            <a
+              href="tel:9521794784"
+              className="font-medium underline hover:text-[#1D4ED8]"
+            >
+              9521794784
+            </a>
+          </p>
+          <p className="text-[14px]">
+            <span className="font-medium">Email:</span>{" "}
             <a
               href="mailto:founder@menew.studio"
               className="font-medium underline hover:text-[#1D4ED8]"
@@ -387,7 +402,7 @@ const SECTIONS = [
             </a>
           </p>
           <p className="text-[14px]">
-            Website:{" "}
+            <span className="font-medium">Website:</span>{" "}
             <Link href="/" className="font-medium underline hover:text-[#1D4ED8]">
               menew.studio
             </Link>
