@@ -378,7 +378,7 @@ const SECTIONS = [
         <div className="rounded-[16px] bg-[#F0F5FF] border border-[#BFDBFE] p-5 space-y-2 text-[#1E3A8A]">
           <p className="font-semibold text-[15px] text-[#1E3A8A]">Menew</p>
           <p className="text-[14px]">
-            <span className="font-medium">Firm Name:</span> Memes advertising and market research
+            <span className="font-medium">Firm Name:</span> Menew advertising and market research
           </p>
           <p className="text-[14px]">
             <span className="font-medium">Address:</span> 3 D 20 Rajasthan Housing Board Colony, Kunhadi Kota, Thermal Colony Kota S.O, Shambhoopura, KOTA, KOTA, RAJASTHAN, 324008
