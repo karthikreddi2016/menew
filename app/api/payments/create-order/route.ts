@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createPhonePePayment } from '@/lib/payments/phonepe'
 import { COUPON_DISCOUNTS, type CartItem } from '@/lib/cart/cart-store'
+import { calculateOrderPricing, getUnitPrice } from '@/lib/pricing/catalog'
 import type { ServiceType } from '@/lib/types/database.types'
 
 function getRequestOrigin(request: Request): string {
@@ -82,11 +83,14 @@ export async function POST(request: Request) {
     }
     // Scenario B: Cart Checkout
     else if (items && items.length > 0) {
-      // Calculate server-side total
-      const subtotal = items.reduce(
-        (acc, item) => acc + (Number(item.price) || 0) * (Number(item.quantity) || 1),
-        0
-      )
+      // Calculate server-side total using authoritative catalog unit prices + add-ons
+      const subtotal = items.reduce((acc, item) => {
+        const unitPrice = getUnitPrice(item.serviceSlug, item.whatYouWant)
+        const qty = Math.max(1, Number(item.quantity) || 1)
+        const urgentCharge = Number(item.urgentCharge) || 0
+        const contentHelpCharge = Number(item.contentHelpCharge) || 0
+        return acc + unitPrice * qty + urgentCharge + contentHelpCharge
+      }, 0)
 
       let discountRate = 0
       if (couponCode && COUPON_DISCOUNTS[couponCode.toUpperCase()]) {
@@ -98,23 +102,46 @@ export async function POST(request: Request) {
 
       const mainItem = items[0]
       orderTitle = items.length === 1 ? mainItem.title : `${mainItem.serviceType} + ${items.length - 1} more`
-      
-      const validServiceTypes = ['graphic_design', 'video_editing', '3d_motion', 'branding_kit', 'thumbnail', 'ppt_design']
-      let serviceType: ServiceType = 'graphic_design'
-      if (mainItem.serviceSlug && validServiceTypes.includes(mainItem.serviceSlug)) {
-        serviceType = mainItem.serviceSlug as ServiceType
+
+      const dbServiceTypeMap: Record<string, ServiceType> = {
+        banners_flex: 'graphic_design',
+        social_media: 'graphic_design',
+        business_card: 'graphic_design',
+        poster: 'graphic_design',
+        brochure: 'graphic_design',
+        graphic_design: 'graphic_design',
+        video_editing: 'video_editing',
+        ppt_design: 'ppt_design',
+        branding_kit: 'branding_kit',
+        thumbnail: 'thumbnail',
+        '3d_motion': '3d_motion',
       }
+      const serviceType: ServiceType =
+        (mainItem.serviceSlug && dbServiceTypeMap[mainItem.serviceSlug]) || 'graphic_design'
 
       // Check if this is an already created order from the request page
       let existingOrderRow: any = null
       if (items.length === 1 && items[0].id && !items[0].id.startsWith('req-')) {
         const { data: found } = await supabase
           .from('orders')
-          .select('id, payment_status')
+          .select('id, payment_status, service_type, title, deadline_pref, need_content_help')
           .eq('id', items[0].id)
           .maybeSingle()
         if (found) {
           existingOrderRow = found
+          // Recompute authoritative total against the persisted DB order attributes
+          const serverPricing = calculateOrderPricing({
+            serviceSlug: items[0].serviceSlug || found.service_type,
+            whatYouWant: items[0].whatYouWant || found.title?.split(' for ')[0],
+            quantity: items[0].quantity,
+            numSlides: items[0].quantity,
+            deadlinePref: found.deadline_pref,
+            needContentHelp: found.need_content_help,
+          })
+          const serverSubtotal = serverPricing.total
+          const serverDiscount = Math.round(serverSubtotal * discountRate)
+          finalAmountINR = Math.max(1, serverSubtotal - serverDiscount)
+
           await supabase
             .from('orders')
             .update({ amount: finalAmountINR })

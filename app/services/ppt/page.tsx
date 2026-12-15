@@ -62,6 +62,9 @@ export default function PPTChoosePage() {
           <p className="font-inter text-[15px] sm:text-[16px] text-[#6f6f6f] mt-2">
             Pick one, we&apos;ll guide you next.
           </p>
+          <p className="font-inter text-[13px] sm:text-[14px] font-medium text-[#2952E1] mt-1.5">
+            ₹249 per slide • Turnaround depends on number of slides
+          </p>
         </div>
 
         {/* White Card Container holding 8 PPT Options */}

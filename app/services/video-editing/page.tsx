@@ -1,23 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-
-const options = [
-  'Explainer Video (<60sec)',
-  'YouTube Video (<10min)',
-  'YouTube Video (>10 min)',
-  'Podcast Video',
-  'AI Real Estate Video',
-  'AI Avatar Video',
-  'Animation Video',
-  'Product Video',
-]
+import { VIDEO_EDITING_OPTIONS, type ServiceOptionPricing } from '@/lib/pricing/catalog'
 
 export default function VideoEditingChoosePage() {
   const router = useRouter()
-  const [selectedOption, setSelectedOption] = useState('Explainer Video (<60sec)')
+  const [selectedOption, setSelectedOption] = useState<ServiceOptionPricing>(
+    VIDEO_EDITING_OPTIONS[0]
+  )
 
   function handleBack() {
     if (typeof window !== 'undefined' && window.history.length > 1) {
@@ -29,7 +20,7 @@ export default function VideoEditingChoosePage() {
 
   function handleNext() {
     if (!selectedOption) return
-    const slug = encodeURIComponent(selectedOption)
+    const slug = encodeURIComponent(selectedOption.type)
     router.push(`/order?service=video_editing&type=${slug}`)
   }
 
@@ -64,23 +55,38 @@ export default function VideoEditingChoosePage() {
           </p>
         </div>
 
-        {/* White Card Container holding 8 Options */}
-        <div className="bg-white rounded-[20px] border border-[#EDEDED] p-6 sm:p-10 shadow-xs max-w-[960px] w-full mx-auto">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            {options.map((opt) => {
-              const isSelected = selectedOption === opt
+        {/* White Card Container holding 6 Video Editing Options */}
+        <div className="bg-white rounded-[20px] border border-[#EDEDED] p-6 sm:p-10 shadow-xs max-w-[980px] w-full mx-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {VIDEO_EDITING_OPTIONS.map((opt) => {
+              const isSelected = selectedOption.label === opt.label
               return (
                 <button
                   type="button"
-                  key={opt}
+                  key={opt.label}
                   onClick={() => setSelectedOption(opt)}
-                  className={`rounded-[12px] py-4 px-4 font-inter text-[14px] sm:text-[15px] font-medium text-center transition-all ${
+                  className={`rounded-[12px] py-4 px-5 font-inter text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                     isSelected
-                      ? 'border-2 border-[#2952E1] bg-[#2952E1]/5 text-[#2952E1] font-semibold shadow-xs'
+                      ? 'border-2 border-[#2952E1] bg-[#2952E1]/5 text-[#2952E1] shadow-xs'
                       : 'border border-[#EDEDED] bg-white text-[#111827] hover:border-gray-300 hover:bg-gray-50'
                   }`}
                 >
-                  {opt}
+                  <span className="text-[14px] sm:text-[15px] font-semibold leading-snug">
+                    {opt.label}
+                  </span>
+                  <div className="space-y-0.5">
+                    <p className={`text-[15px] font-bold ${isSelected ? 'text-[#2952E1]' : 'text-[#111827]'}`}>
+                      {opt.isPersonalised
+                        ? `Starts at ₹${opt.price.toLocaleString('en-IN')}`
+                        : `₹${opt.price.toLocaleString('en-IN')}`}
+                    </p>
+                    <p className="text-[11px] text-[#6f6f6f]">
+                      Standard: {opt.standardTurnaround}
+                      {opt.urgentTurnaround && opt.urgentTurnaround !== 'Depends on Request'
+                        ? ` • Urgent: ${opt.urgentTurnaround}`
+                        : ''}
+                    </p>
+                  </div>
                 </button>
               )
             })}
@@ -91,7 +97,7 @@ export default function VideoEditingChoosePage() {
             <button
               type="button"
               onClick={handleNext}
-              className="rounded-full bg-[#2952E1] text-white px-10 py-3 font-inter font-medium text-[15px] shadow-sm hover:bg-[#1e42c7] active:scale-95 transition-all"
+              className="rounded-full bg-[#2952E1] text-white px-10 py-3 font-inter font-medium text-[15px] shadow-sm hover:bg-[#1e42c7] active:scale-95 transition-all cursor-pointer"
             >
               Next
             </button>

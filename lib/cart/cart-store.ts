@@ -1,5 +1,12 @@
 'use client'
 
+import {
+  SERVICE_BASE_PRICES,
+  getUnitPrice,
+} from '@/lib/pricing/catalog'
+
+export { SERVICE_BASE_PRICES }
+
 export interface CartItem {
   id: string
   serviceType: string
@@ -11,25 +18,21 @@ export interface CartItem {
   expectedDelivery: string
   price: number
   quantity: number
+  unitLabel?: string
+  urgentCharge?: number
+  contentHelpCharge?: number
 }
 
-export const SERVICE_BASE_PRICES: Record<string, number> = {
-  graphic_design: 500,
-  social_media: 500,
-  banners_flex: 500,
-  business_card: 500,
-  poster: 500,
-  brochure: 500,
-  video_editing: 500,
-  ppt_design: 500,
-  thumbnail: 500,
-  branding_kit: 1500,
-  '3d_motion': 1500,
+export function getServiceBasePrice(serviceSlug?: string, whatYouWant?: string): number {
+  return getUnitPrice(serviceSlug, whatYouWant)
 }
 
-export function getServiceBasePrice(serviceSlug?: string): number {
-  if (!serviceSlug) return 500
-  return SERVICE_BASE_PRICES[serviceSlug] ?? 500
+export function getCartItemTotal(item: CartItem): number {
+  const unitPrice = Number(item.price) || 0
+  const qty = Math.max(1, Number(item.quantity) || 1)
+  const urgentCharge = Number(item.urgentCharge) || 0
+  const contentHelpCharge = Number(item.contentHelpCharge) || 0
+  return unitPrice * qty + urgentCharge + contentHelpCharge
 }
 
 const DEFAULT_ITEMS: CartItem[] = []

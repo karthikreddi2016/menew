@@ -5,7 +5,16 @@ import { useSearchParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createOrderAction } from './actions'
 import type { ServiceType } from '@/lib/types/database.types'
-import { saveCartItems, getServiceBasePrice, type CartItem } from '@/lib/cart/cart-store'
+import { saveCartItems, type CartItem } from '@/lib/cart/cart-store'
+import {
+  ADDITIONAL_VIDEO_DURATION_INFO,
+  GRAPHIC_DESIGN_OPTIONS,
+  PRICING_NOTES,
+  VIDEO_EDITING_OPTIONS,
+  calculateOrderPricing,
+  isGraphicDesignService,
+  resolvePricingOption,
+} from '@/lib/pricing/catalog'
 
 const SERVICE_TITLES: Record<string, string> = {
   graphic_design: 'Graphic Design Request',
@@ -17,6 +26,7 @@ const SERVICE_TITLES: Record<string, string> = {
   business_card: 'Business Card Request',
   poster: 'Poster Request',
   brochure: 'Brochure Request',
+  thumbnail: 'Thumbnail Design Request',
 }
 
 const SERVICE_SUBTITLES: Record<string, string> = {
@@ -26,18 +36,20 @@ const SERVICE_SUBTITLES: Record<string, string> = {
   business_card: 'Design memorable, professional visiting and business cards.',
   poster: 'Design stunning promotional posters, event flyers, and announcements.',
   brochure: 'Design professional brochures, pamphlets, and product catalogs.',
+  thumbnail: 'Design high-converting YouTube and social media thumbnails.',
   video_editing: 'Tell us about your video project. Explain like you would to a friend!',
   ppt_design: 'Tell us about your presentation. Explain like you would to a friend!',
 }
 
 const SERVICE_DEFAULT_WHAT_YOU_WANT: Record<string, string> = {
-  graphic_design: 'Brochure',
+  graphic_design: 'Social Media Post',
   social_media: 'Social Media Post',
-  banners_flex: 'Banner / Flex',
-  business_card: 'Business Card',
-  poster: 'Poster',
+  banners_flex: 'Banner / Flex Design',
+  business_card: 'Business Card Design',
+  poster: 'Poster Design',
+  thumbnail: 'Thumbnail Design',
   brochure: 'Brochure',
-  video_editing: 'Explainer Video (<60sec)',
+  video_editing: 'Cuts & Captioning (up to 1 min)',
   ppt_design: 'Pitch Deck',
 }
 
@@ -67,10 +79,15 @@ function OrderFormContent() {
 
   // Form State
   const isVideo = currentService === 'video_editing'
-  const defaultWhatYouWant = SERVICE_DEFAULT_WHAT_YOU_WANT[currentService] || (isVideo ? 'Explainer Video (<60sec)' : 'Brochure')
+  const defaultWhatYouWant =
+    SERVICE_DEFAULT_WHAT_YOU_WANT[currentService] ||
+    (isVideo ? 'Cuts & Captioning (up to 1 min)' : 'Social Media Post')
+  const resolvedInitialOption = resolvePricingOption(currentService, selectedType)
+  const initialWhatYouWant =
+    resolvedInitialOption?.type || selectedType || defaultWhatYouWant
   const defaultCreativeType = ['banners_flex', 'business_card', 'poster'].includes(currentService) ? 'Print' : 'Digital'
   const [creativeType, setCreativeType] = useState(defaultCreativeType)
-  const [whatYouWant, setWhatYouWant] = useState(selectedType || defaultWhatYouWant)
+  const [whatYouWant, setWhatYouWant] = useState(initialWhatYouWant)
   const [numberOfSlides, setNumberOfSlides] = useState('10')
   const [quantity, setQuantity] = useState('1')
 
@@ -103,6 +120,15 @@ function OrderFormContent() {
   const refInputRef = useRef<HTMLInputElement | null>(null)
 
   const [state, formAction, isPending] = useActionState(createOrderAction, null)
+
+  const livePricing = calculateOrderPricing({
+    serviceSlug: currentService,
+    whatYouWant,
+    quantity,
+    numSlides: numberOfSlides,
+    deadlinePref,
+    needContentHelp,
+  })
 
   function syncRefFiles(newFiles: File[]) {
     setRefFiles(newFiles)
@@ -167,18 +193,9 @@ function OrderFormContent() {
     setClientError(null)
 
     // Save current design request to cart store for immediate order summary display
-    const unitPrice = getServiceBasePrice(currentService)
-    const qty = Math.max(1, parseInt(quantity) || 1)
     const itemTitle = brief.trim()
       ? brief.trim()
       : `${whatYouWant || 'Design'} for ${purpose} (${creativeType})`
-
-    const futureDays = currentService === 'graphic_design' ? 1 : 2
-    const futureDate = new Date(Date.now() + futureDays * 86400000).toLocaleDateString('en-IN', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    })
 
     const tempCartItem: CartItem = {
       id: `req-${Date.now()}`,
@@ -188,9 +205,12 @@ function OrderFormContent() {
       whatYouWant: whatYouWant || undefined,
       creativeType: creativeType || undefined,
       orderId: Math.floor(10000000 + Math.random() * 90000000).toString(),
-      expectedDelivery: futureDate,
-      price: unitPrice,
-      quantity: qty,
+      expectedDelivery: livePricing.expectedTurnaround,
+      price: livePricing.unitPrice,
+      quantity: livePricing.quantity,
+      unitLabel: livePricing.unitLabel,
+      urgentCharge: livePricing.urgentCharge,
+      contentHelpCharge: livePricing.contentHelpCharge,
     }
 
     saveCartItems([tempCartItem])
@@ -360,6 +380,9 @@ function OrderFormContent() {
                   ))}
                   <option value="50+">50+ Slides</option>
                 </select>
+                <p className="font-inter text-[12px] font-medium text-[#2952E1] mt-2">
+                  ₹249 per slide • Turnaround depends on number of slides
+                </p>
               </div>
             ) : (
               /* Graphic Design / Default Fields */
@@ -391,30 +414,25 @@ function OrderFormContent() {
                     className="w-full rounded-[10px] border border-[#EDEDED] bg-white px-4 py-3 font-inter text-[14px] text-[#111827] outline-none focus:border-[#2952E1] focus:ring-1 focus:ring-[#2952E1] transition-all"
                   >
                     {isVideo ? (
-                      <>
-                        <option value="Explainer Video (<60sec)">Explainer Video (&lt;60sec)</option>
-                        <option value="YouTube Video (<10min)">YouTube Video (&lt;10min)</option>
-                        <option value="YouTube Video (>10 min)">YouTube Video (&gt;10 min)</option>
-                        <option value="Podcast Video">Podcast Video</option>
-                        <option value="AI Real Estate Video">AI Real Estate Video</option>
-                        <option value="AI Avatar Video">AI Avatar Video</option>
-                        <option value="Animation Video">Animation Video</option>
-                        <option value="Product Video">Product Video</option>
-                        <option value="Other">Other</option>
-                      </>
+                      VIDEO_EDITING_OPTIONS.map((opt) => (
+                        <option key={opt.type} value={opt.type}>
+                          {opt.label} — {opt.isPersonalised ? `Starts at ₹${opt.price.toLocaleString('en-IN')}` : `₹${opt.price.toLocaleString('en-IN')}`}
+                        </option>
+                      ))
                     ) : (
-                      <>
-                        <option value="Brochure">Brochure</option>
-                        <option value="Social Media Post">Social Media Post</option>
-                        <option value="Banner / Flex">Banner / Flex</option>
-                        <option value="Poster">Poster</option>
-                        <option value="Business Card">Business Card</option>
-                        <option value="Logo / Identity">Logo / Identity</option>
-                        <option value="Thumbnail">Thumbnail</option>
-                        <option value="Other">Other</option>
-                      </>
+                      GRAPHIC_DESIGN_OPTIONS.map((opt) => (
+                        <option key={opt.type} value={opt.type}>
+                          {opt.label} — {opt.isPersonalised ? `Starts at ₹${opt.price.toLocaleString('en-IN')}` : `₹${opt.price.toLocaleString('en-IN')}${opt.unitLabel ? ` ${opt.unitLabel}` : ''}`}
+                        </option>
+                      ))
                     )}
                   </select>
+
+                  {livePricing.isPersonalised && (
+                    <div className="mt-3 rounded-[10px] bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2.5 font-inter text-[12.5px] font-medium text-[#92400E]">
+                      {isVideo ? PRICING_NOTES.personalisedVideo : PRICING_NOTES.personalisedDesign}
+                    </div>
+                  )}
                 </div>
 
                 {/* Quantity */}
@@ -489,6 +507,12 @@ function OrderFormContent() {
                   Yes, I Need Help with Content
                 </button>
               </div>
+
+              {needContentHelp === 'yes' && isGraphicDesignService(currentService) && (
+                <div className="mt-3 rounded-[10px] bg-[#EFF6FF] border border-[#BFDBFE] px-3.5 py-2.5 font-inter text-[12.5px] font-medium text-[#1E40AF]">
+                  {PRICING_NOTES.designContentHelp}
+                </div>
+              )}
             </div>
 
             {/* Copy Content for the creative (Shown ONLY when user selects NO, I will Provide Copy Myself) */}
@@ -851,13 +875,44 @@ function OrderFormContent() {
             </div>
             <div className="mt-4 pt-3 border-t border-[#F3F4F6]">
               <p className="font-inter text-[13px] font-semibold text-[#111827]">
-                Expected: <span className="font-bold">{isBranding ? '6-7 Days' : '4-5 Days'}</span>
+                Expected: <span className="font-bold">{livePricing.expectedTurnaround}</span>
               </p>
               <p className="font-inter text-[12px] text-[#6f6f6f] mt-0.5">
                 We will notify you of any changes, and will try to push deadline based on your preference.
               </p>
+
+              {deadlinePref === 'Urgent' &&
+                (isVideo || isGraphicDesignService(currentService) || currentService === 'ppt_design') && (
+                  <div className="mt-3 rounded-[10px] bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2.5 font-inter text-[12.5px] font-medium text-[#92400E]">
+                    {isVideo ? PRICING_NOTES.videoUrgent : PRICING_NOTES.designUrgent}
+                  </div>
+                )}
             </div>
           </div>
+
+          {isVideo && (
+            <div className="rounded-[16px] border border-[#E5E7EB] bg-white p-6 sm:p-8 shadow-xs space-y-3">
+              <h3 className="font-inter text-[15px] font-semibold text-[#111827]">
+                {ADDITIONAL_VIDEO_DURATION_INFO.title}
+              </h3>
+              <ul className="list-disc pl-5 space-y-1.5 font-inter text-[13px] text-[#4B5563]">
+                {ADDITIONAL_VIDEO_DURATION_INFO.bullets.map((bullet, idx) => (
+                  <li key={idx}>{bullet}</li>
+                ))}
+              </ul>
+              <div className="rounded-[10px] bg-[#F8FAFC] border border-[#E5E7EB] p-3.5 text-[12.5px] font-inter text-[#374151] space-y-1.5">
+                <p className="font-semibold text-[#111827]">Example:</p>
+                <p>{ADDITIONAL_VIDEO_DURATION_INFO.exampleIntro}</p>
+                <ul className="list-disc pl-5 space-y-0.5">
+                  {ADDITIONAL_VIDEO_DURATION_INFO.examples.map((ex) => (
+                    <li key={ex.duration}>
+                      <span className="font-semibold">{ex.duration}:</span> {ex.calculation}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          )}
 
           {/* ── Card 7: Contact preference ── */}
           <div className="rounded-[16px] border border-[#EDEDED] bg-white p-6 sm:p-8 shadow-xs">
@@ -910,6 +965,41 @@ function OrderFormContent() {
                   )}
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* ── Estimated Price Breakdown ── */}
+          <div className="rounded-[16px] border border-[#E5E7EB] bg-white p-5 sm:p-6 shadow-xs space-y-2 font-inter">
+            <div className="flex items-center justify-between text-[13.5px] text-[#4B5563]">
+              <span>
+                Base Price (₹{livePricing.unitPrice.toLocaleString('en-IN')}
+                {livePricing.unitLabel ? ` ${livePricing.unitLabel}` : ''} × {livePricing.quantity})
+              </span>
+              <span className="font-medium text-[#111827]">
+                ₹{livePricing.baseTotal.toLocaleString('en-IN')}
+              </span>
+            </div>
+            {livePricing.urgentCharge > 0 && (
+              <div className="flex items-center justify-between text-[13.5px] text-[#4B5563]">
+                <span>Priority / Urgent Timeline</span>
+                <span className="font-medium text-[#111827]">
+                  +₹{livePricing.urgentCharge.toLocaleString('en-IN')}
+                </span>
+              </div>
+            )}
+            {livePricing.contentHelpCharge > 0 && (
+              <div className="flex items-center justify-between text-[13.5px] text-[#4B5563]">
+                <span>Content / Copy Writing Help</span>
+                <span className="font-medium text-[#111827]">
+                  +₹{livePricing.contentHelpCharge.toLocaleString('en-IN')}
+                </span>
+              </div>
+            )}
+            <div className="border-t border-[#F3F4F6] pt-2.5 flex items-center justify-between text-[15px] font-bold text-[#111827]">
+              <span>Estimated Total</span>
+              <span className="text-[#2952E1]">
+                ₹{livePricing.total.toLocaleString('en-IN')}
+              </span>
             </div>
           </div>
 

@@ -7,13 +7,14 @@ import {
   getCartItems,
   saveCartItems,
   updateCartItemQuantity,
-  getServiceBasePrice,
+  getCartItemTotal,
   removeCartItem,
   getAppliedCoupon,
   setAppliedCoupon,
   COUPON_DISCOUNTS,
   type CartItem,
 } from '@/lib/cart/cart-store'
+import { calculateOrderPricing } from '@/lib/pricing/catalog'
 import { createClient } from '@/lib/supabase/client'
 
 function OrderSummaryContent() {
@@ -39,7 +40,6 @@ function OrderSummaryContent() {
             .maybeSingle()
 
           if (dbOrder) {
-            const basePrice = getServiceBasePrice(dbOrder.service_type)
             const qtyParam = searchParams.get('qty')
             const localSaved = getCartItems()
             const matchingLocalById = localSaved.find(
@@ -49,8 +49,10 @@ function OrderSummaryContent() {
 
             const qtyFromParam = qtyParam ? parseInt(qtyParam, 10) : 0
             const qtyFromDb = parseInt((dbOrder as any).quantity || '0', 10)
-            const qtyFromAmount =
-              dbOrder.amount && basePrice > 0 ? Math.round(dbOrder.amount / basePrice) : 0
+            const slidesFromDb =
+              dbOrder.service_type === 'ppt_design'
+                ? parseInt((dbOrder as any).num_slides || '0', 10)
+                : 0
             const qtyFromLocal = latestLocal?.quantity || 0
 
             // Respect user modifications or form submission quantity accurately
@@ -58,17 +60,29 @@ function OrderSummaryContent() {
               1,
               matchingLocalById?.quantity ||
               qtyFromParam ||
-              qtyFromAmount ||
+              slidesFromDb ||
               qtyFromDb ||
               qtyFromLocal ||
               1
             )
 
-            const futureDays = dbOrder.service_type === 'graphic_design' ? 1 : 2
-            const futureDate = new Date(Date.now() + futureDays * 86400000).toLocaleDateString('en-IN', {
-              day: 'numeric',
-              month: 'short',
-              year: 'numeric',
+            const resolvedWhatYouWant =
+              matchingLocalById?.whatYouWant ||
+              latestLocal?.whatYouWant ||
+              (dbOrder.title?.includes(' for ') ? dbOrder.title.split(' for ')[0] : undefined)
+
+            const resolvedSlug =
+              (matchingLocalById?.id === dbOrder.id ? matchingLocalById.serviceSlug : null) ||
+              dbOrder.service_type ||
+              'graphic_design'
+
+            const pricing = calculateOrderPricing({
+              serviceSlug: resolvedSlug,
+              whatYouWant: resolvedWhatYouWant,
+              quantity: qty,
+              numSlides: (dbOrder as any).num_slides || qty,
+              deadlinePref: dbOrder.deadline_pref,
+              needContentHelp: (dbOrder as any).need_content_help,
             })
 
             const serviceNames: Record<string, string> = {
@@ -87,17 +101,20 @@ function OrderSummaryContent() {
 
             const loadedItem: CartItem = {
               id: dbOrder.id,
-              serviceType: serviceNames[dbOrder.service_type] || 'Design Request',
-              serviceSlug: dbOrder.service_type || 'graphic_design',
+              serviceType: serviceNames[resolvedSlug] || serviceNames[dbOrder.service_type] || 'Design Request',
+              serviceSlug: resolvedSlug,
               title:
                 dbOrder.brief && dbOrder.brief !== 'Design request'
                   ? dbOrder.brief
                   : dbOrder.title || 'Creative Service Request',
-              whatYouWant: dbOrder.title?.split(' for ')[0] || undefined,
+              whatYouWant: resolvedWhatYouWant,
               orderId: dbOrder.id.slice(0, 8).toUpperCase(),
-              expectedDelivery: futureDate,
-              price: basePrice,
-              quantity: qty,
+              expectedDelivery: pricing.expectedTurnaround,
+              price: pricing.unitPrice,
+              quantity: pricing.quantity,
+              unitLabel: pricing.unitLabel,
+              urgentCharge: pricing.urgentCharge,
+              contentHelpCharge: pricing.contentHelpCharge,
             }
 
             setItems([loadedItem])
@@ -123,7 +140,7 @@ function OrderSummaryContent() {
   }, [searchParams])
 
   // Calculate totals
-  const rawSubtotal = items.reduce((acc, item) => acc + item.price * item.quantity, 0)
+  const rawSubtotal = items.reduce((acc, item) => acc + getCartItemTotal(item), 0)
   const discountRate = appliedCoupon ? COUPON_DISCOUNTS[appliedCoupon] || 0 : 0
   const discountAmount = Math.round(rawSubtotal * discountRate)
   const finalTotal = Math.max(0, rawSubtotal - discountAmount)
@@ -257,7 +274,7 @@ function OrderSummaryContent() {
         ) : (
           <div className="space-y-4">
             {items.map((item, idx) => {
-              const itemTotal = item.price * item.quantity
+              const itemTotal = getCartItemTotal(item)
               return (
                 <div
                   key={item.id || idx}
@@ -324,7 +341,10 @@ function OrderSummaryContent() {
 
                     <div className="flex items-center justify-between text-[#191919]">
                       <span className="text-[#6f6f6f]">Price</span>
-                      <span className="font-medium">₹{item.price.toLocaleString('en-IN')}</span>
+                      <span className="font-medium">
+                        ₹{item.price.toLocaleString('en-IN')}
+                        {item.unitLabel ? ` ${item.unitLabel}` : ''}
+                      </span>
                     </div>
                     <div className="flex items-center justify-between text-[#191919]">
                       <span className="text-[#6f6f6f]">Quantity:</span>
@@ -349,6 +369,20 @@ function OrderSummaryContent() {
                         </button>
                       </div>
                     </div>
+
+                    {(item.urgentCharge ?? 0) > 0 && (
+                      <div className="flex items-center justify-between text-[#191919]">
+                        <span className="text-[#6f6f6f]">Priority / Urgent Timeline:</span>
+                        <span className="font-medium">+₹{item.urgentCharge!.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+
+                    {(item.contentHelpCharge ?? 0) > 0 && (
+                      <div className="flex items-center justify-between text-[#191919]">
+                        <span className="text-[#6f6f6f]">Content / Copy Help:</span>
+                        <span className="font-medium">+₹{item.contentHelpCharge!.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
 
                     <div className="border-t border-[#F0F0F0] my-2" />
 

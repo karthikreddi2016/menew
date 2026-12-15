@@ -166,10 +166,52 @@ export function formatOrderRow(order: OrderSheetPayload): string[] {
   ]
 }
 
-/**
- * Ensures the 'Orders' tab and header row exist in the spreadsheet
- */
-export async function ensureOrdersSheetInitialized() {
+const APPLICATION_TAB_NAME = 'Applications'
+
+const APPLICATION_HEADERS = [
+  'Timestamp',
+  'Role Applied',
+  'Full Name',
+  'Email Address',
+  'Phone Number',
+  'Current City',
+  'Tools / Software',
+  'Experience / Projects / Video Types',
+  'Portfolio / Showreel Link',
+  'Internship / Laptop / Salary',
+  'Joining Availability / Notice Period',
+  'Full Answers (Q&A)',
+  'Application Status',
+]
+
+export interface JobApplicationSheetPayload {
+  roleTitle: string
+  roleSlug: string
+  fullName: string
+  email: string
+  phone: string
+  city: string
+  tools: string
+  experienceOrProjects: string
+  portfolio: string
+  availabilityOrSalary: string
+  joining: string
+  qaSummary: string
+  sourceUrl?: string
+}
+
+function columnIndexToLetter(indexOneBased: number): string {
+  let num = indexOneBased
+  let letters = ''
+  while (num > 0) {
+    const rem = (num - 1) % 26
+    letters = String.fromCharCode(65 + rem) + letters
+    num = Math.floor((num - 1) / 26)
+  }
+  return letters || 'A'
+}
+
+async function ensureSheetTabInitialized(tabTitle: string, headers: string[]) {
   const auth = getGoogleAuth()
   if (!auth) return null
 
@@ -179,12 +221,11 @@ export async function ensureOrdersSheetInitialized() {
 
     const meta = await sheets.spreadsheets.get({ spreadsheetId })
     const existingSheets = meta.data.sheets || []
-    const ordersSheet = existingSheets.find((s) => s.properties?.title === 'Orders')
+    const targetSheet = existingSheets.find((s) => s.properties?.title === tabTitle)
 
-    let sheetId = ordersSheet?.properties?.sheetId
+    let sheetId = targetSheet?.properties?.sheetId
 
-    if (!ordersSheet) {
-      // Add sheet
+    if (!targetSheet) {
       const addRes = await sheets.spreadsheets.batchUpdate({
         spreadsheetId,
         requestBody: {
@@ -192,8 +233,8 @@ export async function ensureOrdersSheetInitialized() {
             {
               addSheet: {
                 properties: {
-                  title: 'Orders',
-                  gridProperties: { rowCount: 1000, columnCount: HEADERS.length + 3 },
+                  title: tabTitle,
+                  gridProperties: { rowCount: 1000, columnCount: headers.length + 3 },
                 },
               },
             },
@@ -203,24 +244,23 @@ export async function ensureOrdersSheetInitialized() {
       sheetId = addRes.data.replies?.[0]?.addSheet?.properties?.sheetId
     }
 
-    // Check if headers exist
+    const endCol = columnIndexToLetter(headers.length)
+    const headerRange = `${tabTitle}!A1:${endCol}1`
     const headerCheck = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: 'Orders!A1:V1',
+      range: headerRange,
     })
 
     if (!headerCheck.data.values || headerCheck.data.values.length === 0) {
-      // Write headers
       await sheets.spreadsheets.values.update({
         spreadsheetId,
-        range: 'Orders!A1:V1',
+        range: headerRange,
         valueInputOption: 'USER_ENTERED',
         requestBody: {
-          values: [HEADERS],
+          values: [headers],
         },
       })
 
-      // Format header row (Blue background, bold white text, freeze row 1)
       if (sheetId !== undefined) {
         await sheets.spreadsheets.batchUpdate({
           spreadsheetId,
@@ -242,7 +282,7 @@ export async function ensureOrdersSheetInitialized() {
                     startRowIndex: 0,
                     endRowIndex: 1,
                     startColumnIndex: 0,
-                    endColumnIndex: HEADERS.length,
+                    endColumnIndex: headers.length,
                   },
                   cell: {
                     userEnteredFormat: {
@@ -263,8 +303,76 @@ export async function ensureOrdersSheetInitialized() {
 
     return sheetId
   } catch (err) {
-    console.error('[Google Sheets] Error ensuring Orders sheet:', err)
+    console.error(`[Google Sheets] Error ensuring ${tabTitle} sheet:`, err)
     return null
+  }
+}
+
+/**
+ * Ensures the 'Orders' tab and header row exist in the spreadsheet
+ */
+export async function ensureOrdersSheetInitialized() {
+  return ensureSheetTabInitialized('Orders', HEADERS)
+}
+
+/**
+ * Appends a new job application directly to the 'Applications' tab in the existing Google Sheet
+ */
+export async function appendJobApplicationToGoogleSheet(
+  payload: JobApplicationSheetPayload
+): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
+  try {
+    const auth = getGoogleAuth()
+    if (!auth) {
+      console.warn('[Google Sheets] Skip job application append: No Google Auth configured.')
+      return { ok: false, skipped: true, error: 'Google Sheets credentials are not configured.' }
+    }
+
+    const sheets = google.sheets({ version: 'v4', auth })
+    const spreadsheetId = getSpreadsheetId()
+
+    await ensureSheetTabInitialized(APPLICATION_TAB_NAME, APPLICATION_HEADERS)
+
+    const ts = new Date().toLocaleString('en-IN', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'Asia/Kolkata',
+    })
+
+    const row = [
+      ts,
+      payload.roleTitle,
+      payload.fullName,
+      payload.email,
+      payload.phone,
+      payload.city,
+      payload.tools,
+      payload.experienceOrProjects,
+      payload.portfolio,
+      payload.availabilityOrSalary,
+      payload.joining,
+      payload.qaSummary,
+      'New Application',
+    ]
+
+    const endCol = columnIndexToLetter(APPLICATION_HEADERS.length)
+    await sheets.spreadsheets.values.append({
+      spreadsheetId,
+      range: `${APPLICATION_TAB_NAME}!A:${endCol}`,
+      valueInputOption: 'USER_ENTERED',
+      insertDataOption: 'INSERT_ROWS',
+      requestBody: {
+        values: [row],
+      },
+    })
+
+    console.log(
+      `[Google Sheets] Appended ${payload.roleTitle} application from ${payload.fullName} to '${APPLICATION_TAB_NAME}' tab.`
+    )
+    return { ok: true }
+  } catch (err: any) {
+    console.error('[Google Sheets] Failed to append job application:', err)
+    return { ok: false, error: err?.message || 'Failed to save application to Google Sheets.' }
   }
 }
 

@@ -1,29 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-
-interface GraphicOption {
-  label: string
-  serviceSlug: string
-  type: string
-}
-
-const graphicOptions: GraphicOption[] = [
-  { label: 'Brochure', serviceSlug: 'brochure', type: 'Brochure' },
-  { label: 'Social Media Post', serviceSlug: 'social_media', type: 'Social Media Post' },
-  { label: 'Banner / Flex', serviceSlug: 'banners_flex', type: 'Banner / Flex' },
-  { label: 'Poster', serviceSlug: 'poster', type: 'Poster' },
-  { label: 'Business Card', serviceSlug: 'business_card', type: 'Business Card' },
-  { label: 'Thumbnail', serviceSlug: 'graphic_design', type: 'Thumbnail' },
-  { label: 'Flyer / Leaflet', serviceSlug: 'graphic_design', type: 'Flyer / Leaflet' },
-  { label: 'Other Design', serviceSlug: 'graphic_design', type: 'Other' },
-]
+import { GRAPHIC_DESIGN_OPTIONS, type ServiceOptionPricing } from '@/lib/pricing/catalog'
 
 export default function GraphicDesignChoosePage() {
   const router = useRouter()
-  const [selectedOption, setSelectedOption] = useState<GraphicOption>(graphicOptions[0])
+  const [selectedOption, setSelectedOption] = useState<ServiceOptionPricing>(
+    GRAPHIC_DESIGN_OPTIONS[0]
+  )
 
   function handleBack() {
     if (typeof window !== 'undefined' && window.history.length > 1) {
@@ -71,22 +56,35 @@ export default function GraphicDesignChoosePage() {
         </div>
 
         {/* White Card Container holding Options */}
-        <div className="bg-white rounded-[20px] border border-[#EDEDED] p-6 sm:p-10 shadow-xs max-w-[960px] w-full mx-auto">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            {graphicOptions.map((opt) => {
+        <div className="bg-white rounded-[20px] border border-[#EDEDED] p-6 sm:p-10 shadow-xs max-w-[980px] w-full mx-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {GRAPHIC_DESIGN_OPTIONS.map((opt) => {
               const isSelected = selectedOption.label === opt.label
               return (
                 <button
                   type="button"
                   key={opt.label}
                   onClick={() => setSelectedOption(opt)}
-                  className={`rounded-[12px] py-4 px-4 font-inter text-[14px] sm:text-[15px] font-medium text-center transition-all cursor-pointer ${
+                  className={`rounded-[12px] py-4 px-4 font-inter text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                     isSelected
-                      ? 'border-2 border-[#2952E1] bg-[#2952E1]/5 text-[#2952E1] font-semibold shadow-xs'
+                      ? 'border-2 border-[#2952E1] bg-[#2952E1]/5 text-[#2952E1] shadow-xs'
                       : 'border border-[#EDEDED] bg-white text-[#111827] hover:border-gray-300 hover:bg-gray-50'
                   }`}
                 >
-                  {opt.label}
+                  <span className="text-[14px] sm:text-[15px] font-semibold leading-snug">
+                    {opt.label}
+                  </span>
+                  <div className="space-y-0.5">
+                    <p className={`text-[14px] font-bold ${isSelected ? 'text-[#2952E1]' : 'text-[#111827]'}`}>
+                      {opt.isPersonalised ? `Starts at ₹${opt.price}` : `₹${opt.price.toLocaleString('en-IN')}`}
+                      {opt.unitLabel ? (
+                        <span className="text-[12px] font-normal text-[#6f6f6f]"> {opt.unitLabel}</span>
+                      ) : null}
+                    </p>
+                    <p className="text-[11px] text-[#6f6f6f]">
+                      Standard: {opt.standardTurnaround}
+                    </p>
+                  </div>
                 </button>
               )
             })}

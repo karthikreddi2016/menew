@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import type { ServiceType } from '@/lib/types/database.types'
+import { calculateOrderPricing } from '@/lib/pricing/catalog'
 
 export async function createOrderAction(
   _prevState: { error?: string } | null,
@@ -50,15 +51,23 @@ export async function createOrderAction(
   const tagline = formData.get('tagline') as string
   const brand_personality = formData.get('brand_personality') as string
   const num_slides = formData.get('num_slides') as string
+  const what_you_want = formData.get('what_you_want') as string
 
   if (!service_type || !title || !brief) {
     return { error: 'Please fill in all required fields.' }
   }
 
-  // Calculate pricing based on quantity and service type
-  const qtyNum = Math.max(1, parseInt(quantity) || 1)
-  const unitPrice = service_type === 'branding_kit' || service_type === '3d_motion' ? 1500 : 500
-  const calculatedAmount = unitPrice * qtyNum
+  // Calculate server-side pricing based on service, option, quantity/slides, urgency, and content help
+  const pricing = calculateOrderPricing({
+    serviceSlug: raw_service_type,
+    whatYouWant: what_you_want,
+    quantity,
+    numSlides: num_slides,
+    deadlinePref: deadline_pref,
+    needContentHelp: need_content_help,
+  })
+  const qtyNum = pricing.quantity
+  const calculatedAmount = pricing.total
 
   // Enforce mandatory reference video for video editing requests
   if (service_type === 'video_editing') {

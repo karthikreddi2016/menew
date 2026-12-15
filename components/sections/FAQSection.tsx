@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Container } from "@/components/ui";
+import { ADDITIONAL_VIDEO_DURATION_INFO } from "@/lib/pricing/catalog";
 
 interface FAQItemProps {
   question: string;
-  answer: string;
+  answer: ReactNode;
   isOpen: boolean;
   onToggle: () => void;
 }
@@ -26,14 +27,14 @@ function FAQItem({ question, answer, isOpen, onToggle }: FAQItemProps) {
       </button>
       {isOpen && (
         <div className="pb-6 pt-1 text-[#545454] font-inter text-[14px] leading-[21px] font-medium tracking-[-0.25px]">
-          <p>{answer}</p>
+          {typeof answer === "string" ? <p>{answer}</p> : answer}
         </div>
       )}
     </div>
   );
 }
 
-const faqs = [
+const faqs: Array<{ question: string; answer: ReactNode }> = [
   {
     question: "What exactly is Menew?",
     answer:
@@ -58,6 +59,32 @@ const faqs = [
     question: "How is pricing predictable?",
     answer:
       "We didn’t guess our pricing we validated it from both sides. We spoke with business owners, creators, and senior level executives to understand what they expect to pay for different creative tasks. At the same time, we also consulted experienced designers and editors to understand the real effort, skill, and time required to deliver high-quality work. By aligning both perspectives, we’ve defined fair, fixed pricing for every request.",
+  },
+  {
+    question: "How do Additional Duration Charges work for Video Editing?",
+    answer: (
+      <div className="space-y-3">
+        <p className="font-semibold text-[#191919]">
+          {ADDITIONAL_VIDEO_DURATION_INFO.title}
+        </p>
+        <ul className="list-disc pl-5 space-y-1.5">
+          {ADDITIONAL_VIDEO_DURATION_INFO.bullets.map((bullet, idx) => (
+            <li key={idx}>{bullet}</li>
+          ))}
+        </ul>
+        <div className="rounded-[10px] bg-[#F8FAFC] border border-[#EAEAEA] p-3.5 space-y-1.5">
+          <p className="font-semibold text-[#191919]">Example:</p>
+          <p>{ADDITIONAL_VIDEO_DURATION_INFO.exampleIntro}</p>
+          <ul className="list-disc pl-5 space-y-0.5">
+            {ADDITIONAL_VIDEO_DURATION_INFO.examples.map((ex) => (
+              <li key={ex.duration}>
+                <span className="font-semibold">{ex.duration}:</span> {ex.calculation}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    ),
   },
   {
     question: "Is this like Fiverr, Upwork, or an agency?",
