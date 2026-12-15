@@ -854,8 +854,8 @@ function OrderFormContent() {
             <label className="block font-inter text-[15px] font-semibold text-[#111827] mb-4">
               Deadline preference
             </label>
-            <div className="grid grid-cols-3 gap-3">
-              {['Flexible', 'Standard', 'Urgent'].map((item) => {
+            <div className="grid grid-cols-2 gap-3">
+              {['Standard', 'Urgent'].map((item) => {
                 const isSelected = deadlinePref === item
                 return (
                   <button
