@@ -1,70 +1,72 @@
 import { NextResponse } from 'next/server'
-import { verifyRazorpayWebhook } from '@/lib/payments/razorpay'
-import { createClient } from '@supabase/supabase-js'
+import { verifyPhonePeWebhookAuth } from '@/lib/payments/phonepe'
+import { fulfillPaidOrder } from '@/lib/payments/fulfill-order'
 
 export async function POST(request: Request) {
   try {
     const rawBody = await request.text()
-    const signature = request.headers.get('x-razorpay-signature')
+    const authHeader = request.headers.get('authorization')
 
-    if (!signature) {
-      return NextResponse.json(
-        { error: 'Missing x-razorpay-signature header' },
-        { status: 400 }
-      )
-    }
-
-    // Verify webhook signature
-    const isValid = verifyRazorpayWebhook({ rawBody, signature })
+    const isValid = verifyPhonePeWebhookAuth(authHeader)
     if (!isValid) {
-      console.error('[Razorpay Webhook] Invalid webhook signature detected')
-      return NextResponse.json({ error: 'Invalid webhook signature' }, { status: 400 })
+      console.error('[PhonePe Webhook] Invalid webhook Authorization header')
+      return NextResponse.json({ error: 'Unauthorized webhook request' }, { status: 401 })
     }
 
-    const event = JSON.parse(rawBody)
-    const eventType = event.event
-    console.log(`[Razorpay Webhook] Received verified event: ${eventType}`)
+    const body = JSON.parse(rawBody) as {
+      event?: string
+      type?: string
+      payload?: {
+        orderId?: string
+        merchantOrderId?: string
+        state?: string
+        amount?: number
+        metaInfo?: Record<string, string>
+        paymentDetails?: Array<{
+          transactionId?: string
+          state?: string
+        }>
+      }
+    }
 
-    // Create elevated Supabase client for background webhook updates
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
-    const supabase = createClient(supabaseUrl, serviceRoleKey)
+    const eventName = (body.event || body.type || '').toLowerCase()
+    const payload = body.payload || {}
+    const state = (payload.state || '').toUpperCase()
 
-    if (eventType === 'payment.captured' || eventType === 'order.paid') {
-      const paymentEntity = event.payload?.payment?.entity
-      const orderEntity = event.payload?.order?.entity
+    console.log(`[PhonePe Webhook] Received verified event: ${eventName || state}`)
 
-      const rzpOrderId = paymentEntity?.order_id || orderEntity?.id
-      const paymentId = paymentEntity?.id
-      const notesOrderId = paymentEntity?.notes?.orderId || orderEntity?.notes?.orderId
+    const isCompleted =
+      state === 'COMPLETED' ||
+      eventName === 'checkout.order.completed' ||
+      eventName === 'checkout_order_completed'
 
-      if (rzpOrderId || notesOrderId) {
-        let updateQuery = supabase.from('orders').update({
-          payment_status: 'paid',
-          payment_id: paymentId,
-          paid_at: new Date().toISOString(),
-          status: 'in_progress',
+    if (isCompleted) {
+      const merchantOrderId = payload.merchantOrderId
+      const phonepeOrderId = payload.orderId
+      const metaOrderId = payload.metaInfo?.udf1
+      const transactionId = payload.paymentDetails?.[0]?.transactionId || phonepeOrderId
+
+      if (merchantOrderId || metaOrderId) {
+        const result = await fulfillPaidOrder({
+          orderId: metaOrderId,
+          merchantOrderId,
+          paymentId: transactionId,
+          verifiedAmountInPaise: payload.amount,
+          gatewayName: 'PhonePe',
         })
 
-        if (notesOrderId) {
-          updateQuery = updateQuery.eq('id', notesOrderId)
-        } else if (rzpOrderId) {
-          updateQuery = updateQuery.eq('gateway_order_id', rzpOrderId)
-        }
-
-        const { error: updateErr } = await updateQuery
-
-        if (updateErr) {
-          console.error('[Razorpay Webhook] Failed to update order in database:', updateErr)
-        } else {
-          console.log(`[Razorpay Webhook] Order linked to ${rzpOrderId || notesOrderId} successfully marked PAID!`)
-        }
+        console.log(
+          `[PhonePe Webhook] Order ${result.orderId || merchantOrderId} processed (alreadyPaid=${result.alreadyPaid})`
+        )
       }
     }
 
     return NextResponse.json({ status: 'ok' })
   } catch (err: any) {
-    console.error('[Razorpay Webhook Error]:', err)
-    return NextResponse.json({ error: err.message || 'Webhook processing error' }, { status: 500 })
+    console.error('[PhonePe Webhook Error]:', err)
+    return NextResponse.json(
+      { error: err.message || 'Webhook processing error' },
+      { status: 500 }
+    )
   }
 }

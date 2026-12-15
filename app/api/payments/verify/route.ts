@@ -1,128 +1,83 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { verifyRazorpaySignature } from '@/lib/payments/razorpay'
-import { appendOrderToGoogleSheet } from '@/lib/services/google-sheets'
+import { getPhonePeOrderStatus } from '@/lib/payments/phonepe'
+import { fulfillPaidOrder } from '@/lib/payments/fulfill-order'
 
 export async function POST(request: Request) {
   try {
     const body = await request.json()
-    const {
-      orderId,
-      razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature,
-    } = body as {
+    const { orderId, merchantOrderId: bodyMerchantOrderId } = body as {
       orderId?: string
-      razorpay_order_id: string
-      razorpay_payment_id: string
-      razorpay_signature: string
+      merchantOrderId?: string
     }
 
-    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
-      return NextResponse.json(
-        { error: 'Missing required Razorpay verification parameters.' },
-        { status: 400 }
-      )
-    }
+    let merchantOrderId = bodyMerchantOrderId?.trim()
 
-    // Verify HMAC SHA256 signature
-    const isValid = verifyRazorpaySignature({
-      orderId: razorpay_order_id,
-      paymentId: razorpay_payment_id,
-      signature: razorpay_signature,
-    })
-
-    if (!isValid) {
-      console.error('[Razorpay Verify] Invalid signature for payment:', razorpay_payment_id)
-      return NextResponse.json(
-        { error: 'Payment signature verification failed. Transaction flagged.' },
-        { status: 400 }
-      )
-    }
-
-    const supabase = await createClient()
-
-    // Find the target order either by orderId or gateway_order_id
-    let query = supabase.from('orders').select('*')
-    if (orderId) {
-      query = query.eq('id', orderId)
-    } else {
-      query = query.eq('gateway_order_id', razorpay_order_id)
-    }
-
-    const { data: order, error: fetchErr } = await query.single()
-
-    if (fetchErr || !order) {
-      console.warn('[Razorpay Verify] Order not found for update, attempting fallback match:', fetchErr)
-    }
-
-    const targetId = order?.id || orderId
-
-    if (targetId) {
-      const nowIso = new Date().toISOString()
-      const { error: updateErr } = await supabase
+    if (!merchantOrderId && orderId) {
+      const supabase = await createClient()
+      const { data: order } = await supabase
         .from('orders')
-        .update({
-          payment_status: 'paid',
-          payment_id: razorpay_payment_id,
-          paid_at: nowIso,
-          status: 'in_progress', // Start working on order immediately upon payment
-        })
-        .eq('id', targetId)
+        .select('gateway_order_id')
+        .eq('id', orderId)
+        .maybeSingle()
 
-      if (updateErr) {
-        console.error('[Razorpay Verify] Failed to update order status:', updateErr)
-      } else {
-        console.log(`[Razorpay Verify] Order #${targetId} marked PAID successfully!`)
-      }
-
-      // Try appending to Google Sheet in background
-      try {
-        if (order) {
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('full_name, email, phone')
-            .eq('id', order.customer_id)
-            .single()
-
-          appendOrderToGoogleSheet({
-            orderId: targetId,
-            createdAt: nowIso,
-            serviceType: order.service_type,
-            title: order.title,
-            creativeType: order.creative_type,
-            brief: order.brief,
-            copyContent: order.copy_content,
-            needContentHelp: order.need_content_help,
-            assetLink: order.asset_link,
-            referenceLink: order.reference_link,
-            stylePref: order.style_pref,
-            brandName: order.brand_name,
-            industry: order.industry,
-            tagline: order.tagline,
-            brandPersonality: order.brand_personality,
-            quantity: order.quantity,
-            numSlides: order.num_slides,
-            deadline: order.deadline_pref,
-            customerName: profile?.full_name || 'Customer',
-            customerEmail: profile?.email || '',
-            contactPref: profile?.phone || order.contact_pref || '',
-            status: 'in_progress',
-            notes: `Paid via Razorpay (Payment ID: ${razorpay_payment_id})`,
-          }).catch((e) => console.error('[Google Sheets Sync Error]', e))
-        }
-      } catch (sheetErr) {
-        console.error('[Razorpay Verify] Google sheets sync skipped:', sheetErr)
-      }
+      merchantOrderId = order?.gateway_order_id || undefined
     }
 
-    return NextResponse.json({
-      success: true,
-      orderId: targetId,
-      paymentId: razorpay_payment_id,
-    })
+    if (!merchantOrderId) {
+      return NextResponse.json(
+        { error: 'Missing required merchantOrderId to verify payment status.' },
+        { status: 400 }
+      )
+    }
+
+    // Verify authoritative payment state directly with PhonePe Status API
+    const statusRes = await getPhonePeOrderStatus(merchantOrderId)
+    const state = statusRes.state?.toUpperCase()
+
+    const latestAttempt = statusRes.paymentDetails?.[0]
+    const transactionId = latestAttempt?.transactionId || statusRes.orderId
+
+    if (state === 'COMPLETED') {
+      const targetOrderId = orderId || statusRes.metaInfo?.udf1 || null
+      const result = await fulfillPaidOrder({
+        orderId: targetOrderId,
+        merchantOrderId,
+        paymentId: transactionId,
+        verifiedAmountInPaise: statusRes.amount,
+        gatewayName: 'PhonePe',
+      })
+
+      return NextResponse.json({
+        success: true,
+        state: 'COMPLETED',
+        orderId: result.orderId || targetOrderId,
+        paymentId: transactionId,
+        merchantOrderId,
+      })
+    }
+
+    if (state === 'PENDING') {
+      return NextResponse.json(
+        {
+          success: false,
+          state: 'PENDING',
+          error: 'Payment is still pending confirmation. Please refresh in a moment.',
+        },
+        { status: 202 }
+      )
+    }
+
+    return NextResponse.json(
+      {
+        success: false,
+        state: state || 'FAILED',
+        error: 'Payment was cancelled or failed. Please try again.',
+      },
+      { status: 400 }
+    )
   } catch (err: any) {
-    console.error('[Razorpay Verify] Server error:', err)
+    console.error('[PhonePe Verify] Server error:', err)
     return NextResponse.json(
       { error: err.message || 'Payment verification failed' },
       { status: 500 }

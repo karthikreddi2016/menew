@@ -1,8 +1,22 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { getRazorpayClient } from '@/lib/payments/razorpay'
+import { createPhonePePayment } from '@/lib/payments/phonepe'
 import { COUPON_DISCOUNTS, type CartItem } from '@/lib/cart/cart-store'
 import type { ServiceType } from '@/lib/types/database.types'
+
+function getRequestOrigin(request: Request): string {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim()
+  if (configured) return configured.replace(/\/$/, '')
+
+  const forwardedHost = request.headers.get('x-forwarded-host')
+  const forwardedProto = request.headers.get('x-forwarded-proto') || 'https'
+  if (forwardedHost) return `${forwardedProto}://${forwardedHost}`
+
+  const originHeader = request.headers.get('origin')
+  if (originHeader) return originHeader.replace(/\/$/, '')
+
+  return new URL(request.url).origin
+}
 
 export async function POST(request: Request) {
   try {
@@ -169,37 +183,50 @@ export async function POST(request: Request) {
       )
     }
 
-    // Initialize Razorpay and create gateway order
-    const razorpay = getRazorpayClient()
+    // Initialize PhonePe Standard Checkout v2 and create payment session
     const amountInPaise = Math.round(finalAmountINR * 100)
+    const merchantOrderId = `MNW_${targetOrderId.replace(/-/g, '').slice(0, 20)}_${Date.now().toString(36)}`
+    const origin = getRequestOrigin(request)
+    const redirectUrl = `${origin}/order/callback?orderId=${encodeURIComponent(targetOrderId)}&merchantOrderId=${encodeURIComponent(merchantOrderId)}`
 
-    // Receipt length in Razorpay has a max 40 chars limit
-    const cleanReceipt = `rcpt_${targetOrderId.replace(/-/g, '').slice(0, 30)}`
-
-    const rzpOrder = await razorpay.orders.create({
-      amount: amountInPaise,
-      currency: 'INR',
-      receipt: cleanReceipt,
-      notes: {
-        orderId: targetOrderId,
-        userId: user.id,
-        userEmail: user.email || profile?.email || '',
+    const phonepePayment = await createPhonePePayment({
+      merchantOrderId,
+      amountInPaise,
+      redirectUrl,
+      message: orderTitle.slice(0, 100),
+      metaInfo: {
+        udf1: targetOrderId,
+        udf2: user.id,
+        udf3: (user.email || profile?.email || '').slice(0, 250),
       },
     })
 
-    // Save gateway_order_id in orders table
-    await supabase
+    // Save merchantOrderId in orders.gateway_order_id for reconciliation & callbacks
+    const { error: updateErr } = await supabase
       .from('orders')
-      .update({ gateway_order_id: rzpOrder.id })
+      .update({ gateway_order_id: merchantOrderId })
       .eq('id', targetOrderId)
+
+    if (updateErr && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      const { createClient: createAdminClient } = await import('@supabase/supabase-js')
+      const adminSupabase = createAdminClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.SUPABASE_SERVICE_ROLE_KEY!
+      )
+      await adminSupabase
+        .from('orders')
+        .update({ gateway_order_id: merchantOrderId })
+        .eq('id', targetOrderId)
+    }
 
     return NextResponse.json({
       success: true,
       orderId: targetOrderId,
-      razorpayOrderId: rzpOrder.id,
-      amount: rzpOrder.amount, // in paise
-      currency: rzpOrder.currency,
-      keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
+      merchantOrderId,
+      phonepeOrderId: phonepePayment.orderId,
+      redirectUrl: phonepePayment.redirectUrl,
+      amount: amountInPaise,
+      currency: 'INR',
       title: orderTitle,
       customer: {
         name: profile?.full_name || user.user_metadata?.full_name || 'Customer',
@@ -208,9 +235,9 @@ export async function POST(request: Request) {
       },
     })
   } catch (err: any) {
-    console.error('Razorpay order creation error:', err)
+    console.error('PhonePe payment initiation error:', err)
     return NextResponse.json(
-      { error: err.message || 'Error creating Razorpay order' },
+      { error: err.message || 'Error initiating PhonePe payment' },
       { status: 500 }
     )
   }

@@ -14,7 +14,6 @@ import {
   COUPON_DISCOUNTS,
   type CartItem,
 } from '@/lib/cart/cart-store'
-import { loadRazorpayScript } from '@/lib/payments/load-razorpay'
 import { createClient } from '@/lib/supabase/client'
 
 function OrderSummaryContent() {
@@ -171,13 +170,7 @@ function OrderSummaryContent() {
     setCheckoutError(null)
 
     try {
-      // 1. Ensure Razorpay checkout script is loaded
-      const isScriptLoaded = await loadRazorpayScript()
-      if (!isScriptLoaded) {
-        throw new Error('Could not load payment gateway script. Please check your internet connection.')
-      }
-
-      // 2. Call server API to create Razorpay Order
+      // 1. Call server API to create order & initiate PhonePe checkout session
       const res = await fetch('/api/payments/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -195,76 +188,12 @@ function OrderSummaryContent() {
         return
       }
 
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to initialize payment.')
+      if (!res.ok || !data.success || !data.redirectUrl) {
+        throw new Error(data.error || 'Failed to initialize PhonePe payment.')
       }
 
-      // 3. Launch Razorpay modal
-      const options = {
-        key: data.keyId,
-        amount: data.amount,
-        currency: data.currency || 'INR',
-        name: 'Menew Design',
-        description: data.title || 'Creative Design Service Order',
-        order_id: data.razorpayOrderId,
-        prefill: {
-          name: data.customer?.name || '',
-          email: data.customer?.email || '',
-          contact: data.customer?.phone || '',
-        },
-        theme: {
-          color: '#2952E1',
-        },
-        modal: {
-          ondismiss: function () {
-            setIsSubmitting(false)
-          },
-        },
-        handler: async function (response: any) {
-          setIsSubmitting(true)
-          try {
-            // 4. Verify HMAC SHA256 signature on backend
-            const verifyRes = await fetch('/api/payments/verify', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                orderId: data.orderId,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-              }),
-            })
-
-            const verifyData = await verifyRes.json()
-
-            if (verifyRes.ok && verifyData.success) {
-              // Clear cart in local storage
-              saveCartItems([])
-              // Redirect to dashboard with payment_success flag to trigger celebration modal
-              router.push('/dashboard?payment_success=true')
-            } else {
-              setCheckoutError(verifyData.error || 'Payment verification could not be confirmed.')
-              setIsSubmitting(false)
-            }
-          } catch (verifyErr: any) {
-            console.error('Verification error:', verifyErr)
-            setCheckoutError(verifyErr.message || 'Error communicating with verification server.')
-            setIsSubmitting(false)
-          }
-        },
-      }
-
-      const rzpInstance = new (window as any).Razorpay(options)
-
-      rzpInstance.on('payment.failed', function (failureRes: any) {
-        console.error('Payment failure:', failureRes.error)
-        setCheckoutError(
-          failureRes.error?.description || 'Payment was cancelled or failed. Please try again.'
-        )
-        setIsSubmitting(false)
-      })
-
-      rzpInstance.open()
+      // 2. Redirect customer to PhonePe hosted checkout page
+      window.location.href = data.redirectUrl
     } catch (err: any) {
       console.error('Checkout error:', err)
       setCheckoutError(err.message || 'Something went wrong starting checkout.')
